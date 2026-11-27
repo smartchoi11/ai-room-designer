@@ -36,9 +36,10 @@ export interface PricingPlan {
   tagline: string;
   features: string[];
   lemonCheckoutUrl?: string;
+  googleProductId?: string;
 }
 
-// 📌 요금제 3종 (달러 단독 표기: 스타터 $3.99 / 아마추어 $12.99 / 프로 $19.99)
+// 📌 요금제 3종 (구글 플레이 인앱결제 ID 매핑)
 export const NEW_APP_PLANS: PricingPlan[] = [
   {
     id: 'starter',
@@ -53,6 +54,7 @@ export const NEW_APP_PLANS: PricingPlan[] = [
     tagline: 'One-time recharge for 1-2 rooms remodel',
     features: ['30 Interior Generations', '30-Day Promo Validity', '4K High-Res Download'],
     lemonCheckoutUrl: 'https://airoomdesigner.lemonsqueezy.com/checkout/buy/8c987869-2f03-4597-9bea-ba7a3e2cd6d4',
+    googleProductId: 'starter_pack_30',
   },
   {
     id: 'amateur',
@@ -67,6 +69,7 @@ export const NEW_APP_PLANS: PricingPlan[] = [
     tagline: 'Unlimited interior design for a whole month',
     features: ['1 Month Unlimited', 'All Premium Styles', 'Priority Ultra-Fast Rendering'],
     lemonCheckoutUrl: 'https://airoomdesigner.lemonsqueezy.com/checkout/buy/c69ce40f-635c-4d36-b078-0993f9c2b30d',
+    googleProductId: 'amateur_monthly',
   },
   {
     id: 'pro',
@@ -82,6 +85,7 @@ export const NEW_APP_PLANS: PricingPlan[] = [
     tagline: 'Complete moving & renovation 3-month all-pass',
     features: ['3 Months Unlimited', 'All Future Features Unlocked', 'Commercial License Included'],
     lemonCheckoutUrl: 'https://airoomdesigner.lemonsqueezy.com/checkout/buy/d4fcdb92-12f1-400c-9ff3-28aae4c94ff9',
+    googleProductId: 'pro_3months',
   },
 ];
 
@@ -275,11 +279,77 @@ export default function PricingModal({
     if (onStartExperience) onStartExperience();
   };
 
-  // 🍋 실제 결제 진행 (레몬스퀴지 Lemon Squeezy 글로벌 안전 결제창 연동)
-  const handleContinue = () => {
+  // 💳 실제 결제 진행 (안드로이드 TWA 앱이면 Google Play In-App Billing 호출, 웹 브라우저면 Lemon Squeezy 호출)
+  const handleContinue = async () => {
     if (isProcessingPayment) return;
+    setIsProcessingPayment(true);
+
     try {
-      setIsProcessingPayment(true);
+      // 1. 안드로이드 Google Play Digital Goods API 지원 여부 확인 (PWABuilder / TWA)
+      const hasDigitalGoods =
+        typeof window !== 'undefined' &&
+        'getDigitalGoodsService' in window &&
+        typeof (window as any).getDigitalGoodsService === 'function';
+
+      if (hasDigitalGoods && currentPlan.googleProductId) {
+        try {
+          const service = await (window as any).getDigitalGoodsService('https://play.google.com/billing');
+          if (service) {
+            // 결제 요청 생성 (W3C Payment Request API 기반 Play Billing)
+            const paymentMethodData = [
+              {
+                supportedMethods: 'https://play.google.com/billing',
+                data: {
+                  sku: currentPlan.googleProductId,
+                },
+              },
+            ];
+
+            const details = {
+              total: {
+                label: currentPlan.name,
+                amount: {
+                  currency: 'KRW',
+                  value: String(currentPlan.priceKrw || 5500),
+                },
+              },
+            };
+
+            const request = new (window as any).PaymentRequest(paymentMethodData, details);
+            const paymentResponse = await request.show();
+
+            // 결제 성공 토큰 수신
+            const { purchaseToken } = paymentResponse.details || {};
+            await paymentResponse.complete('success');
+
+            // 토큰 소비(Consume) 및 크레딧 즉시 지급
+            try {
+              if (purchaseToken && typeof service.consume === 'function') {
+                await service.consume(purchaseToken);
+              }
+            } catch (consumeErr) {
+              console.warn('Play billing consume warning:', consumeErr);
+            }
+
+            // 크레딧 및 플랜 적용
+            if (onPurchasePlan) {
+              onPurchasePlan(currentPlan);
+            }
+            alert(lang === 'ko' ? '🎉 구글 플레이 결제가 성공적으로 완료되었습니다!' : 'Payment completed successfully!');
+            onClose();
+            return;
+          }
+        } catch (playBillingErr: any) {
+          console.warn('Google Play Billing failed or cancelled, falling back to web checkout:', playBillingErr);
+          // 결제 취소(AbortError)인 경우는 안내 후 중단
+          if (playBillingErr.name === 'AbortError') {
+            setIsProcessingPayment(false);
+            return;
+          }
+        }
+      }
+
+      // 2. 일반 웹 브라우저 또는 구글 플레이 결제 미지원 환경: 레몬스퀴지 결제창 팝업
       const checkoutUrl =
         currentPlan.lemonCheckoutUrl ||
         'https://airoomdesigner.lemonsqueezy.com/checkout/buy/c69ce40f-635c-4d36-b078-0993f9c2b30d';
@@ -288,7 +358,7 @@ export default function PricingModal({
         window.open(checkoutUrl, '_blank');
       }
     } catch (err: any) {
-      console.error('Lemon Squeezy error:', err);
+      console.error('Payment error:', err);
       alert(lang === 'ko' ? '결제창을 여는 도중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.' : 'Checkout error. Please try again.');
     } finally {
       setTimeout(() => setIsProcessingPayment(false), 800);
@@ -709,8 +779,8 @@ export default function PricingModal({
             <span>🔒</span>
             <span>
               {lang === 'ko'
-                ? '신용카드 · Apple Pay · Google Pay 지원 (Lemon Squeezy 안전 결제)'
-                : 'Credit Card · Apple Pay · Google Pay (Lemon Squeezy)'}
+                ? 'Google Play 인앱결제 · 신용카드 · Apple Pay 안전 결제 지원'
+                : 'Google Play Billing · Credit Card · Apple Pay Secure Payment'}
             </span>
           </div>
 

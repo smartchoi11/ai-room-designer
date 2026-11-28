@@ -279,10 +279,12 @@ export default function PricingModal({
     if (onStartExperience) onStartExperience();
   };
 
-  // 💳 실제 결제 진행 (안드로이드 TWA 앱이면 Google Play In-App Billing 호출, 웹 브라우저면 Lemon Squeezy 호출)
-  const handleContinue = async () => {
+  // 💳 실제 결제 진행 함수 (선택한 플랜을 즉시 전달받아 실행 가능)
+  const executePayment = async (planToPay?: PricingPlan) => {
+    const targetPlan = planToPay || currentPlan;
     if (isProcessingPayment) return;
     setIsProcessingPayment(true);
+    setSelectedPlanId(targetPlan.id);
 
     try {
       // 1. 안드로이드 Google Play Digital Goods API 지원 여부 확인 (PWABuilder / TWA)
@@ -291,7 +293,7 @@ export default function PricingModal({
         'getDigitalGoodsService' in window &&
         typeof (window as any).getDigitalGoodsService === 'function';
 
-      if (hasDigitalGoods && currentPlan.googleProductId) {
+      if (hasDigitalGoods && targetPlan.googleProductId) {
         try {
           const service = await (window as any).getDigitalGoodsService('https://play.google.com/billing');
           if (service) {
@@ -300,17 +302,17 @@ export default function PricingModal({
               {
                 supportedMethods: 'https://play.google.com/billing',
                 data: {
-                  sku: currentPlan.googleProductId,
+                  sku: targetPlan.googleProductId,
                 },
               },
             ];
 
             const details = {
               total: {
-                label: currentPlan.name,
+                label: targetPlan.name,
                 amount: {
                   currency: 'KRW',
-                  value: String(currentPlan.priceKrw || 5500),
+                  value: String(targetPlan.priceKrw || 5500),
                 },
               },
             };
@@ -333,7 +335,7 @@ export default function PricingModal({
 
             // 크레딧 및 플랜 적용
             if (onPurchasePlan) {
-              onPurchasePlan(currentPlan);
+              onPurchasePlan(targetPlan);
             }
             alert(lang === 'ko' ? '🎉 구글 플레이 결제가 성공적으로 완료되었습니다!' : 'Payment completed successfully!');
             onClose();
@@ -351,7 +353,7 @@ export default function PricingModal({
 
       // 2. 일반 웹 브라우저 또는 구글 플레이 결제 미지원 환경: 레몬스퀴지 결제창 팝업
       const checkoutUrl =
-        currentPlan.lemonCheckoutUrl ||
+        targetPlan.lemonCheckoutUrl ||
         'https://airoomdesigner.lemonsqueezy.com/checkout/buy/c69ce40f-635c-4d36-b078-0993f9c2b30d';
 
       if (typeof window !== 'undefined') {
@@ -367,6 +369,10 @@ export default function PricingModal({
     } finally {
       setTimeout(() => setIsProcessingPayment(false), 800);
     }
+  };
+
+  const handleContinue = () => {
+    executePayment(currentPlan);
   };
 
   const handlePrevFeature = () => {
@@ -587,7 +593,7 @@ export default function PricingModal({
           </div>
         </div>
 
-        {/* 💳 요금제 가로배치 (가로 와이드 카드 스택) */}
+        {/* 💳 요금제 가로배치 (상품 클릭 시 즉시 1단계 결제창 호출) */}
         <div className="flex flex-col gap-2.5">
           {NEW_APP_PLANS.map((plan) => {
             const isSelected = selectedPlanId === plan.id;
@@ -600,11 +606,12 @@ export default function PricingModal({
               <button
                 type="button"
                 key={plan.id}
-                onClick={() => setSelectedPlanId(plan.id)}
-                className={`relative w-full rounded-2xl p-3 sm:p-3.5 text-left transition-all duration-200 cursor-pointer touch-manipulation flex items-center justify-between ${
+                onClick={() => executePayment(plan)}
+                disabled={isProcessingPayment}
+                className={`group relative w-full rounded-2xl p-3 sm:p-3.5 text-left transition-all duration-200 cursor-pointer touch-manipulation flex items-center justify-between active:scale-[0.98] ${
                   isSelected
-                    ? 'border-2 border-amber-400 bg-amber-50/30 shadow-md ring-1 ring-amber-400/20'
-                    : 'border border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50/60 shadow-xs'
+                    ? 'border-2 border-amber-400 bg-amber-50/40 shadow-md ring-1 ring-amber-400/20'
+                    : 'border border-slate-200/90 bg-white hover:border-amber-300 hover:bg-amber-50/20 shadow-xs'
                 }`}
               >
                 {/* BEST OFFER 뱃지 (프로 팩 상단 우측에 부착, 골드 앰버 그라데이션) */}
@@ -633,17 +640,22 @@ export default function PricingModal({
                   </div>
                 </div>
 
-                {/* 우측: 가격 */}
-                <div className="flex flex-col items-end shrink-0">
-                  <span className="text-base sm:text-lg font-black text-slate-950 tracking-tight leading-none">
-                    {plan.dollarPrice || plan.priceText}
-                  </span>
-                  <span className="text-[10px] font-medium text-slate-500 mt-0.5">
-                    {plan.id === 'starter'
-                      ? (lang === 'ko' ? '1회 충전' : 'One-time')
-                      : plan.id === 'amateur'
-                      ? (lang === 'ko' ? '/ 월' : '/ Month')
-                      : (lang === 'ko' ? '월 $6.66 상당' : '$6.66 / mo')}
+                {/* 우측: 가격 & 즉시 결제 유도 화살표 */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-col items-end">
+                    <span className="text-base sm:text-lg font-black text-slate-950 tracking-tight leading-none">
+                      {plan.dollarPrice || plan.priceText}
+                    </span>
+                    <span className="text-[10px] font-medium text-slate-500 mt-0.5">
+                      {plan.id === 'starter'
+                        ? (lang === 'ko' ? '1회 충전' : 'One-time')
+                        : plan.id === 'amateur'
+                        ? (lang === 'ko' ? '/ 월' : '/ Month')
+                        : (lang === 'ko' ? '월 $6.66 상당' : '$6.66 / mo')}
+                    </span>
+                  </div>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-100/80 text-amber-900 group-hover:bg-amber-400 group-hover:text-white transition-all text-xs font-black">
+                    ➔
                   </span>
                 </div>
               </button>

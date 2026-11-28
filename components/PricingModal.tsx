@@ -351,17 +351,13 @@ export default function PricingModal({
         }
       }
 
-      // 2. 일반 웹 브라우저 또는 구글 플레이 결제 미지원 환경: 레몬스퀴지 결제창 팝업
+      // 2. 일반 웹 브라우저 또는 구글 플레이 결제 미지원 환경: 레몬스퀴지 결제창으로 이동 (팝업 차단 경고 원천 차단)
       const checkoutUrl =
         targetPlan.lemonCheckoutUrl ||
         'https://airoomdesigner.lemonsqueezy.com/checkout/buy/c69ce40f-635c-4d36-b078-0993f9c2b30d';
 
       if (typeof window !== 'undefined') {
-        const popup = window.open(checkoutUrl, '_blank');
-        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-          // 팝업 차단 등으로 안 열릴 경우 현재 창에서 이동
-          window.location.href = checkoutUrl;
-        }
+        window.location.href = checkoutUrl;
       }
     } catch (err: any) {
       console.error('Payment error:', err);

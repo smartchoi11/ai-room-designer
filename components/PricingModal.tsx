@@ -355,7 +355,11 @@ export default function PricingModal({
         'https://airoomdesigner.lemonsqueezy.com/checkout/buy/c69ce40f-635c-4d36-b078-0993f9c2b30d';
 
       if (typeof window !== 'undefined') {
-        window.open(checkoutUrl, '_blank');
+        const popup = window.open(checkoutUrl, '_blank');
+        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+          // 팝업 차단 등으로 안 열릴 경우 현재 창에서 이동
+          window.location.href = checkoutUrl;
+        }
       }
     } catch (err: any) {
       console.error('Payment error:', err);

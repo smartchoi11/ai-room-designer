@@ -358,12 +358,13 @@ export default function PricingModal({
 
       if (typeof window !== 'undefined') {
         window.location.href = checkoutUrl;
+        // 외부 결제 페이지 응답 대기(약 2초) 동안 로딩 스피너를 유지하고, 뒤로가기 복귀 시 안전하게 해제
+        setTimeout(() => setIsProcessingPayment(false), 5000);
       }
     } catch (err: any) {
       console.error('Payment error:', err);
       alert(lang === 'ko' ? '결제창을 여는 도중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.' : 'Checkout error. Please try again.');
-    } finally {
-      setTimeout(() => setIsProcessingPayment(false), 800);
+      setIsProcessingPayment(false);
     }
   };
 
@@ -597,6 +598,7 @@ export default function PricingModal({
             const pName = pTrans?.name[lang] || pTrans?.name['en'] || plan.name;
             const pCredits = pTrans?.creditsText[lang] || pTrans?.creditsText['en'] || plan.creditsText;
             const isPro = plan.id === 'pro';
+            const isThisPlanLoading = isProcessingPayment && isSelected;
 
             return (
               <button
@@ -604,11 +606,11 @@ export default function PricingModal({
                 key={plan.id}
                 onClick={() => executePayment(plan)}
                 disabled={isProcessingPayment}
-                className={`group relative w-full rounded-2xl p-3 sm:p-3.5 text-left transition-all duration-200 cursor-pointer touch-manipulation flex items-center justify-between active:scale-[0.98] ${
+                className={`group relative w-full rounded-2xl p-3 sm:p-3.5 text-left transition-all duration-200 cursor-pointer touch-manipulation flex items-center justify-between active:scale-[0.98] disabled:cursor-not-allowed ${
                   isSelected
                     ? 'border-2 border-amber-400 bg-amber-50/40 shadow-md ring-1 ring-amber-400/20'
                     : 'border border-slate-200/90 bg-white hover:border-amber-300 hover:bg-amber-50/20 shadow-xs'
-                }`}
+                } ${isProcessingPayment && !isSelected ? 'opacity-60' : ''}`}
               >
                 {/* BEST OFFER 뱃지 (프로 팩 상단 우측에 부착, 골드 앰버 그라데이션) */}
                 {isPro && (
@@ -650,9 +652,18 @@ export default function PricingModal({
                         : (lang === 'ko' ? '월 $6.66 상당' : '$6.66 / mo')}
                     </span>
                   </div>
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-100/80 text-amber-900 group-hover:bg-amber-400 group-hover:text-white transition-all text-xs font-black">
-                    ➔
-                  </span>
+                  {isThisPlanLoading ? (
+                    <span className="flex items-center gap-1.5 rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 shadow-xs whitespace-nowrap">
+                      <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" />
+                      <span>
+                        {lang === 'ko' ? '이동 중...' : lang === 'ja' ? '移動中...' : lang === 'es' ? 'Cargando...' : 'Loading...'}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-100/80 text-amber-900 group-hover:bg-amber-400 group-hover:text-white transition-all text-xs font-black">
+                      ➔
+                    </span>
+                  )}
                 </div>
               </button>
             );

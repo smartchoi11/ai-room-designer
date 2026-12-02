@@ -322,23 +322,36 @@ export default function PricingModal({
 
             // 결제 성공 토큰 수신
             const { purchaseToken } = paymentResponse.details || {};
-            await paymentResponse.complete('success');
+            try {
+              await Promise.race([
+                paymentResponse.complete('success'),
+                new Promise((resolve) => setTimeout(resolve, 1500)),
+              ]);
+            } catch (completeErr) {
+              console.warn('PaymentResponse complete warning:', completeErr);
+            }
 
-            // 토큰 소비(Consume) 및 크레딧 즉시 지급
+            // 토큰 소비(Consume)는 백그라운드/최대 1.5초 대기로 처리하여 화면 멈춤 방지
             try {
               if (purchaseToken && typeof service.consume === 'function') {
-                await service.consume(purchaseToken);
+                await Promise.race([
+                  service.consume(purchaseToken),
+                  new Promise((resolve) => setTimeout(resolve, 1500)),
+                ]);
               }
             } catch (consumeErr) {
               console.warn('Play billing consume warning:', consumeErr);
             }
 
-            // 크레딧 및 플랜 적용
+            // 크레딧 및 플랜 즉시 적용 + 로딩 해제 + 창 닫기
             if (onPurchasePlan) {
               onPurchasePlan(targetPlan);
             }
-            alert(lang === 'ko' ? '🎉 구글 플레이 결제가 성공적으로 완료되었습니다!' : 'Payment completed successfully!');
+            setIsProcessingPayment(false);
             onClose();
+            setTimeout(() => {
+              alert(lang === 'ko' ? '🎉 구글 플레이 결제가 성공적으로 완료되었습니다! 크레딧이 충전되었어요.' : 'Payment completed successfully!');
+            }, 150);
             return;
           }
         } catch (playBillingErr: any) {
